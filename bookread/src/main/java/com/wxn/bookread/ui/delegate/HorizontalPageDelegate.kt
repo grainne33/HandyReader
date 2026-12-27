@@ -167,6 +167,7 @@ abstract class HorizontalPageDelegate(pageView: PageView) : PageDelegate(pageVie
                 if (effectiveSwipeRight) {
                     //如果上一页不存在
                     if (!hasPrev()) {
+                        Logger.w("${this.javaClass.simpleName}::onScroll no prev page, ignore swipe (isMoved stays true until UP)")
                         noNext = true
                         return
                     }
@@ -174,6 +175,7 @@ abstract class HorizontalPageDelegate(pageView: PageView) : PageDelegate(pageVie
                 } else {
                     //如果不存在表示没有下一页了
                     if (!hasNext()) {
+                        Logger.w("${this.javaClass.simpleName}::onScroll no next page, ignore swipe (isMoved stays true until UP)")
                         noNext = true
                         return
                     }

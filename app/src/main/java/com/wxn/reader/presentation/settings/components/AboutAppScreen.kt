@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Copyright
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.StarRate
@@ -83,6 +84,7 @@ import com.wxn.reader.presentation.settings.viewmodels.AboutViewModel
 import com.wxn.reader.presentation.settings.viewmodels.ThemeViewModel
 import com.wxn.reader.presentation.sharedComponents.AppTopAppBar
 import com.wxn.reader.util.ApkUpdateDownloader
+import com.wxn.reader.util.LogExporter
 import com.wxn.reader.util.getAppVersion
 import com.wxn.reader.util.customMarkdownTypography
 import java.io.IOException
@@ -238,6 +240,17 @@ fun AboutAppScreen(
                     icon = Icons.Outlined.Copyright
                 ) {
                     showLibrariesModal = true
+                }
+
+                if (com.wxn.reader.BuildConfig.DEBUG) {
+                    // 诊断版专用入口：导出 / 分享滚动日志
+                    SetListItem(
+                        isDarkTheme = isDarkTheme,
+                        text = "导出诊断日志（仅诊断版）",
+                        icon = Icons.Outlined.BugReport
+                    ) {
+                        Toast.makeText(context, LogExporter.exportAndShare(context), Toast.LENGTH_LONG).show()
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))

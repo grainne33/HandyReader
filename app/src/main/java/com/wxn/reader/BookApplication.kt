@@ -3,6 +3,7 @@ package com.wxn.reader
 import android.app.Activity
 import android.app.Application
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
@@ -139,6 +140,15 @@ class BookApplication : Application(), WorkConfiguration.Provider  {
         BookCacheManager.init(this)
         LanguageUtil.initDefaultLanguage(this)
         Logger.init(BuildConfig.DEBUG)
+        if (BuildConfig.DEBUG) {
+            // 诊断版：持久化滚动日志，用于排查"偶发无法翻页"
+            Logger.initFileLog(java.io.File(filesDir, "logs"))
+            Logger.i(
+                "=== PROCESS START v${BuildConfig.VERSION_NAME} pid=${android.os.Process.myPid()} " +
+                    "${Build.MANUFACTURER} ${Build.MODEL} SDK${Build.VERSION.SDK_INT} " +
+                    "night=${isNight(resources.configuration)} ==="
+            )
+        }
         ToastUtil.init(this)
 
         SentryAndroid.init(this,  { options ->
@@ -205,6 +215,11 @@ class BookApplication : Application(), WorkConfiguration.Provider  {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        Logger.i(
+            "BookApplication::onConfigurationChanged night=${isNight(newConfig)} " +
+                "uiMode=0x${Integer.toHexString(newConfig.uiMode)} orientation=${newConfig.orientation} " +
+                "topActivity=${topActivity?.javaClass?.simpleName}"
+        )
 
         Coroutines.scope().launch {
             appPrefs.appPrefsFlow.firstOrNull()?.language?.let { lang ->
@@ -217,4 +232,7 @@ class BookApplication : Application(), WorkConfiguration.Provider  {
         Logger.d("BookApplication::onLanguageChange::topActivity[$topActivity]")
         topActivity?.recreate()
     }
+
+    private fun isNight(c: Configuration) =
+        (c.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 }

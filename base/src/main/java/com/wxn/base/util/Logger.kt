@@ -15,6 +15,30 @@ fun Throwable.toast(prefix: String = "") {
 
 object Logger {
 
+    /** 持久化文件日志（仅诊断版本启用）。 */
+    @Volatile
+    var fileLogTree: FileLogTree? = null
+        private set
+
+    /**
+     * 启用滚动文件日志，并记录未捕获异常（随后仍交给原来的 handler 处理）。
+     */
+    fun initFileLog(dir: java.io.File) {
+        if (fileLogTree != null) return
+        val tree = FileLogTree(dir)
+        fileLogTree = tree
+        Timber.plant(tree)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                Timber.e(throwable, "UNCAUGHT EXCEPTION on thread ${thread.name}")
+                tree.flushBlocking()
+            } catch (_: Throwable) {
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
     fun init(isDebug:Boolean) {
         if (isDebug) {
 //            enableStrictMode()

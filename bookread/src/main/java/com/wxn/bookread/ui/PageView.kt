@@ -417,6 +417,13 @@ class PageView : FrameLayout, IDataSource, PageCallback {
                 }
                 pressDown = true
                 isMove = false
+                Logger.d("PageView::onTouchEvent DOWN x=${event.x.toInt()} y=${event.y.toInt()} delegate=${pageDelegate?.javaClass?.simpleName} isTextSelected=$isTextSelected")
+                if (pageDelegate == null) {
+                    // 诊断 + 自愈：翻页委托缺失时，所有滑动 / 点击翻页都会被静默忽略，只有点中间呼出菜单还能用
+                    Logger.w("PageView::onTouchEvent DOWN but pageDelegate==null (dataProvider=${dataProvider != null}), rebuilding via upPageAnim")
+                    upPageAnim()
+                }
+                pageDelegate?.recoverStateOnDown()
                 pageDelegate?.onTouch(event)
                 if (pageDelegate?.isRunning != true && pageDelegate?.isStarted != true) {
                     setStartPoint(event.x, event.y)
@@ -493,6 +500,7 @@ class PageView : FrameLayout, IDataSource, PageCallback {
                     return true
                 }
 
+                Logger.d("PageView::onTouchEvent UP/CANCEL action=${event.action} pressDown=$pressDown isMove=$isMove longPressed=$longPressed isTextSelected=$isTextSelected edgeSwipe=$isVerticalEdgeSwipe")
                 if (!pressDown) return true
                 if (!isMove) {
                     if (!longPressed && !pressOnTextSelected) {
@@ -803,6 +811,7 @@ class PageView : FrameLayout, IDataSource, PageCallback {
 //                isScroll = (pageAnim == 4)
                 val pageAnim = preference.scroll
 //                isScroll = (pageAnim == 4)
+                try {
                 when (pageAnim) {
                     1 -> if (pageDelegate !is CoverPageDelegate) {
                         pageDelegate?.onDestroy()
@@ -833,6 +842,10 @@ class PageView : FrameLayout, IDataSource, PageCallback {
                         pageDelegate?.onDestroy()
                         pageDelegate = NoAnimPageDelegate(this@PageView)
                     }
+                }
+                } catch (e: Throwable) {
+                    // 委托构造失败会让所有翻页手势静默失效，务必留下日志（诊断版会写入文件）
+                    Logger.e("PageView::upPageAnim failed to create delegate for pageAnim=$pageAnim", e)
                 }
                 Logger.d("PageView::upPageAnim:pageAnim=$pageAnim,isScroll=$isScroll,pageDelegate=${pageDelegate}")
             }

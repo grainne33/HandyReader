@@ -1231,6 +1231,17 @@ class MainReadViewModel @Inject constructor(
     private suspend fun applyReaderPreferences(newPref: ReaderPreferences) {
         val oldPref = _readerPreferences.value
         _readerPreferences.value = newPref
+        run {
+            // 诊断日志：首次 / 翻页相关关键偏好变化时打快照
+            fun snap(p: ReaderPreferences?) = p?.let {
+                "scroll=${it.scroll} tapNav=${it.tapNavigation} clickArea=${it.clickAreaMode} " +
+                    "leftHanded=${it.leftHandedMode} invert=${it.invertPageTurn} vol=${it.volumeKeyPageTurning} " +
+                    "animSpeed=${it.animationSpeed} columns=${it.columns} " +
+                    "themeMode=${it.readerThemeMode} themeId=${it.readerThemeId} perBook=$isPerBookMode"
+            }
+            val n = snap(newPref)
+            if (n != snap(oldPref)) Logger.i("MainReadVM::applyReaderPreferences changed: $n")
+        }
         // ★ v11 per-book：推入 override 层，让渲染层（ChapterProvider 等）通过 readerPrefsFlow 自动拿到 effective 值
         readerPrefsUtil.setEffectiveOverride(newPref)
         VolumeEventBus.volumeKeyPageTurning = newPref.volumeKeyPageTurning
@@ -2588,6 +2599,7 @@ class MainReadViewModel @Inject constructor(
      * 5. 异常处理：catch 记录日志 + Toast 反馈（R-03）；Room 存档已写入则幂等无害（L-05 回滚顺序正确）。
      */
     fun switchTheme(themeId: String) {
+        Logger.i("MainReadVM::switchTheme themeId=$themeId isThemeSwitching=$isThemeSwitching")
         if (isThemeSwitching) return  // Q-06
         viewModelScope.launch {
             isThemeSwitching = true
@@ -2763,6 +2775,7 @@ class MainReadViewModel @Inject constructor(
      * UI 层 LaunchedEffect(isSystemInDarkTheme()) 调用，debounce 由 UI 层处理。
      */
     fun applyAutoModeSwitch(systemIsDark: Boolean) {
+        Logger.i("MainReadVM::applyAutoModeSwitch systemIsDark=$systemIsDark")
         viewModelScope.launch {
             try {
                 val cur = readerPrefsUtil.rawReaderPrefsFlow.firstOrNull() ?: return@launch
