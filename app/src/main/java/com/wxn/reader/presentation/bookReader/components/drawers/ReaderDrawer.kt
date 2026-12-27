@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -300,7 +302,25 @@ fun ChaptersPager(
     val tableOfContents by viewModel.showOutChapters.collectAsStateWithLifecycle()
     val curChapterIndex by viewModel.curChapterIndex.collectAsStateWithLifecycle()
 
+    // 打开目录时直接定位到当前阅读章节（而不是永远从第 1 章开始）。
+    // 目录可能比 UI 晚一点才加载完，所以首次拿到非空目录时也要补一次定位；
+    // 之后用户自己滚动不再被打断。
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = tableOfContents
+            .indexOfFirst { it.chapterIndex == curChapterIndex }
+            .coerceAtLeast(0)
+    )
+    var positioned by remember { mutableStateOf(tableOfContents.isNotEmpty()) }
+    LaunchedEffect(tableOfContents.size) {
+        if (!positioned && tableOfContents.isNotEmpty()) {
+            positioned = true
+            val idx = tableOfContents.indexOfFirst { it.chapterIndex == curChapterIndex }
+            if (idx > 0) listState.scrollToItem(idx)
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .padding(12.dp),
