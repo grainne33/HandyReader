@@ -3,8 +3,12 @@ package com.wxn.reader.ui.theme
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,12 +26,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +63,10 @@ import kotlin.math.roundToInt
  * @param colors 颜色配置，默认取自 [SliderDefaults.colors]。
  * @param thumbSize thumb 直径（视觉尺寸；按下时动画至 1.1 倍）。
  * @param trackHeight 轨道高度。
+ * @param thumbOnly 仅在手指按中 thumb（±[THUMB_HIT_RADIUS]）时才响应拖动；点击轨道无效，
+ *   其它位置的触摸既不消费也不拦截，完全交给外层（如可滚动面板）。用于放在可滚动容器里的
+ *   设置类滑块，避免用户上下滑动面板时手指恰好经过滑块而误改字号/亮度/边距等设置。
+ *   进度条类滑块（需要点击跳转）保持默认 false。
  */
 @Composable
 fun Slider(
@@ -70,6 +80,7 @@ fun Slider(
     colors: SliderColors = SliderDefaults.colors(),
     thumbSize: Dp = 20.dp,
     trackHeight: Dp = 4.dp,
+    thumbOnly: Boolean = false,
 ) {
     val rangeStart = valueRange.start
     val rangeEnd = valueRange.endInclusive
@@ -168,11 +179,71 @@ fun Slider(
             commitProgress(oriented, snapBaseline = true)
         }
 
-        // 整个可拖动 + 可点击的命中区
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(thumbSize)
+        // 手势：默认整条轨道可点击 + 可拖动；thumbOnly 时仅 thumb 可拖动（见 thumbOnly 说明）
+        // 重要：thumbOnly 的手势协程不能以会随布局变化的值（trackEndPx 等）作 key。
+        // 设置面板里滑块右侧的数值文本宽度会随内容变化（"100%" → "99%"），滑块是 weight(1f)，
+        // 宽度随之改变 → trackEndPx 变 → pointerInput 重启 → 拖动被中途打断，
+        // 且 isDragging 卡在 true、onValueChangeFinished 永不触发（字号不提交）。
+        // 因此所有易变量统一经 rememberUpdatedState 读取，pointerInput 只用 Unit 作 key。
+        val latestEnabled by rememberUpdatedState(enabled)
+        val latestTrackEndPx by rememberUpdatedState(trackEndPx)
+        val latestTrackWidthPx by rememberUpdatedState(trackWidthPx)
+        val latestThumbSizePx by rememberUpdatedState(thumbSizePx)
+        val latestIsRtl by rememberUpdatedState(isRtl)
+        val latestSteps by rememberUpdatedState(steps)
+        val latestCommit by rememberUpdatedState<(Float, Boolean) -> Unit> { p, snap -> commitProgress(p, snap) }
+        val latestFinished by rememberUpdatedState(onValueChangeFinished)
+
+        val gestureModifier = if (thumbOnly) {
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!latestEnabled) return@awaitEachGesture
+                    val hitRadiusPx = maxOf(THUMB_HIT_RADIUS.toPx(), latestThumbSizePx / 2f)
+                    // 按下点不在 thumb 上：不消费、不处理，让外层滚动容器照常接管
+                    val snapped = snapProgressToStep(progress, latestSteps)
+                    val thumbCenterX = if (latestIsRtl) {
+                        latestTrackWidthPx - latestThumbSizePx / 2f - latestTrackEndPx * snapped
+                    } else {
+                        latestThumbSizePx / 2f + latestTrackEndPx * snapped
+                    }
+                    if (kotlin.math.abs(down.position.x - thumbCenterX) > hitRadiusPx) {
+                        return@awaitEachGesture
+                    }
+                    // 只有横向位移超过 touch slop 才算拖动；纵向滑动不会触发（也不会被消费），
+                    // 此时外层面板可以正常滚动。
+                    var overSlopX = 0f
+                    val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                        change.consume()
+                        overSlopX = over
+                    } ?: return@awaitEachGesture
+                    isDragging = true
+                    try {
+                        val sign = if (latestIsRtl) -1f else 1f
+                        // 越过 slop 的那一小段位移也计入，避免起步丢距离
+                        if (latestTrackEndPx > 0f) {
+                            latestCommit(progress + sign * overSlopX / latestTrackEndPx, false)
+                        }
+                        horizontalDrag(slop.id) { change ->
+                            val dx = change.positionChange().x
+                            change.consume()
+                            if (latestTrackEndPx > 0f) {
+                                latestCommit(progress + sign * dx / latestTrackEndPx, false)
+                            }
+                        }
+                    } finally {
+                        // 无论正常抬起、被取消还是协程被打断，都要收尾并提交，
+                        // 否则 isDragging 卡死、值不会提交。
+                        isDragging = false
+                        progress = snapProgressToStep(progress, latestSteps)
+                        isSettling = true
+                        settleToken++
+                        latestFinished?.invoke()
+                    }
+                }
+            }
+        } else {
+            Modifier
                 .pointerInput(enabled, trackEndPx, isRtl) {
                     if (!enabled) return@pointerInput
                     detectTapGestures(
@@ -202,7 +273,15 @@ fun Slider(
                         onValueChangeFinished?.invoke()
                     },
                     onDragStarted = { isDragging = true }
-                ),
+                )
+        }
+
+        // 整个轨道的命中区
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(thumbSize)
+                .then(gestureModifier),
             contentAlignment = Alignment.CenterStart
         ) {
             // inactive track（满宽）
@@ -281,6 +360,9 @@ internal fun snapProgressToStep(progress: Float, steps: Int): Float {
 }
 
 private const val MIN_RANGE_SPAN = 1e-6f
+
+/** thumbOnly 模式下 thumb 的触摸热区半径（总宽 48dp，符合最小触控目标）。 */
+private val THUMB_HIT_RADIUS = 24.dp
 
 /**
  * 拖动/点击结束后的"沉淀"时长：在此期间屏蔽外部 value 对内部 progress 的同步，

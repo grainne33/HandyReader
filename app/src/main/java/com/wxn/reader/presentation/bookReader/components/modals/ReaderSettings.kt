@@ -654,6 +654,8 @@ fun SettingsSlider(
                 },
                 valueRange = valueRange,
                 enabled = enabled,
+                // 设置面板是可滚动的：只允许按住圆点拖动，避免上下滑动面板时误改亮度/边距/字号等
+                thumbOnly = true,
                 modifier = Modifier.weight(1f).height(32.dp),
             )
 
