@@ -93,18 +93,35 @@ class PageBitmapCache(
         )
     }
 
+    /**
+     * 缓存上限（字节）。
+     *
+     * 旧实现 `(availMem / 4).toInt()`：大内存手机在后台清理后 availMem 可达 8GB 以上，
+     * availMem/4 超过 Int.MAX_VALUE（≈2.1GB），`toInt()` 溢出成负数，
+     * `LruCache(maxSize <= 0)` 抛 IllegalArgumentException，翻页委托构造失败 → pageDelegate 为 null，
+     * 滑动与点击翻页全部失效（只有中间点击呼出菜单可用）；重启 App 也不恢复，直到可用内存下降。
+     *
+     * 现在先在 Long 域计算并夹到 [MIN, MAX] 再转 Int。
+     */
     private fun getCacheSize(): Int {
         val memInfo = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memInfo)
 
-        return when {
-            memInfo.totalMem >= 4 * 1024 * 1024 * 1024L -> (memInfo.availMem / 4).toInt() // 使用应用可用内存的1/4作为缓存大小
-            memInfo.totalMem >= 2 * 1024 * 1024 * 1024L -> (memInfo.availMem / 6).toInt()
-            else -> (memInfo.availMem / 8).toInt() // 使用应用可用内存的1/8作为缓存大小
+        val avail = memInfo.availMem.coerceAtLeast(0L)
+        val proposed = when {
+            memInfo.totalMem >= 4L * 1024 * 1024 * 1024 -> avail / 4
+            memInfo.totalMem >= 2L * 1024 * 1024 * 1024 -> avail / 6
+            else -> avail / 8
         }
+        return proposed.coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES).toInt()
     }
 
     private fun PageKey.toCacheKey(): String {
         return "${chapterIndex}_${pageIndex}_${contentHash}_${viewWidth}x${viewHeight}"
+    }
+
+    private companion object {
+        const val MIN_CACHE_BYTES = 32L * 1024 * 1024
+        const val MAX_CACHE_BYTES = 256L * 1024 * 1024
     }
 }
